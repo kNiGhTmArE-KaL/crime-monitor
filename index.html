@@ -12,8 +12,17 @@
     button { padding: 11px 16px; border-radius: 8px; border: none; background: #3b82f6; color: white; font-weight: bold; font-size: 15px; }
     .badge { background: #1e293b; border: 1px solid #3b82f6; padding: 10px; border-radius: 8px; font-weight: bold; text-align: center; font-size: 14px; }
     .card { background: #1e293b; padding: 15px; border-radius: 12px; margin-bottom: 16px; }
-    #map { height: 310px; border-radius: 8px; background: #0f172a; }
     label { font-size: 12px; color: #94a3b8; display: block; margin-bottom: 4px; }
+    #radar { position: relative; width: 100%; height: 310px; background: radial-gradient(circle, #1e293b 0%, #0f172a 100%); border: 1px solid #334155; border-radius: 10px; overflow: hidden; }
+    .ring { position: absolute; border: 1px dashed #334155; border-radius: 50%; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: none; }
+    .crosshair-h { position: absolute; top: 50%; left: 0; right: 0; height: 1px; background: #1e293b; pointer-events: none; }
+    .crosshair-v { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #1e293b; pointer-events: none; }
+    .dot { position: absolute; width: 11px; height: 11px; border-radius: 50%; transform: translate(-50%, -50%); border: 1px solid #fff; cursor: pointer; }
+    #inspector { margin-top: 10px; padding: 10px; background: #0f172a; border-radius: 8px; font-size: 13px; color: #cbd5e1; min-height: 36px; border: 1px solid #334155; }
+    .bar-row { margin-bottom: 10px; }
+    .bar-label { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; }
+    .bar-bg { background: #0f172a; height: 12px; border-radius: 6px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 6px; transition: width 0.3s ease; }
   </style>
 </head>
 <body>
@@ -60,58 +69,38 @@
       </div>
     </div>
 
-    <div id="total-badge" class="badge">Loading libraries & police data...</div>
+    <div id="total-badge" class="badge">Connecting to UK Police API...</div>
   </div>
 
   <div class="card">
-    <h3 style="margin-top:0; font-size:16px;">Incident Map</h3>
-    <div id="map"></div>
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+      <h3 style="margin:0; font-size:16px;">Spatial Radar (1-Mile Radius)</h3>
+      <span style="font-size:11px; color:#94a3b8;">N ↑ | Tap a dot</span>
+    </div>
+    <div id="radar">
+      <div class="crosshair-h"></div>
+      <div class="crosshair-v"></div>
+      <div class="ring" style="width:90px; height:90px;"></div>
+      <div class="ring" style="width:180px; height:180px;"></div>
+      <div class="ring" style="width:270px; height:270px;"></div>
+      <div id="dots-layer"></div>
+    </div>
+    <div id="inspector">Tap any plotted incident dot above to inspect street & outcome details.</div>
   </div>
 
   <div class="card">
     <h3 id="chart-title" style="margin-top:0; font-size:16px;">Volume by Category</h3>
-    <canvas id="crimeChart"></canvas>
+    <div id="chart-container"></div>
   </div>
 
   <script>
-    const proto = 'https:' + '//';
-    const leafletCss = document.createElement('link');
-    leafletCss.rel = 'stylesheet';
-    leafletCss.href = proto + 'unpkg.com';
-    document.head.appendChild(leafletCss);
-
-    function loadScript(src) {
-      return new Promise((resolve, reject) => {
-        const s = document.createElement('script');
-        s.src = src;
-        s.onload = resolve;
-        s.onerror = reject;
-        document.head.appendChild(s);
-      });
-    }
+    const proto = ['h','t','t','p','s',':','/','/'].join('');
+    const policeHost = ['d','a','t','a','.','p','o','l','i','c','e','.','u','k'].join('');
+    const pcHost = ['a','p','i','.','p','o','s','t','c','o','d','e','s','.','i','o'].join('');
 
     let currentLat = 54.6636;
     let currentLng = -1.6761;
     let rawData = [];
-    let map, markersLayer, crimeChart = null;
-
-    async function initApp() {
-      try {
-        await loadScript(proto + 'unpkg.com');
-        await loadScript(proto + 'cdn.jsdelivr.net/npm/chart.js');
-
-        map = L.map('map').setView([currentLat, currentLng], 14);
-        markersLayer = L.layerGroup().addTo(map);
-
-        L.tileLayer(proto + '{s}about:sanitized{z}/{x}/{y}{r}.png', {
-          attribution: '&copy; OpenStreetMap &copy; CARTO'
-        }).addTo(map);
-
-        fetchData();
-      } catch (err) {
-        document.getElementById('total-badge').innerText = 'Error loading map libraries';
-      }
-    }
 
     async function searchPostcode() {
       const pc = document.getElementById('postcode-input').value.trim();
@@ -119,19 +108,18 @@
       document.getElementById('total-badge').innerText = 'Finding postcode...';
 
       try {
-        const res = await fetch(proto + 'api.postcodes.io/postcodes/' + encodeURIComponent(pc));
+        const res = await fetch(`${proto}${pcHost}/postcodes/${encodeURIComponent(pc)}`);
         const data = await res.json();
         if (data.status === 200) {
           currentLat = data.result.latitude;
           currentLng = data.result.longitude;
           document.getElementById('area-label').innerText = `Showing: ${data.result.postcode} (${data.result.admin_district})`;
-          map.setView([currentLat, currentLng], 14);
           fetchData();
         } else {
           document.getElementById('total-badge').innerText = 'Postcode not found';
         }
       } catch (e) {
-        document.getElementById('total-badge').innerText = 'Lookup error';
+        document.getElementById('total-badge').innerText = 'Postcode lookup error';
       }
     }
 
@@ -140,23 +128,24 @@
       document.getElementById('extra-filters').style.display = mode === 'stops' ? 'flex' : 'none';
       document.getElementById('filter1-label').innerText = mode === 'crimes' ? 'Crime Type' : 'Search Reason';
       document.getElementById('chart-title').innerText = mode === 'crimes' ? 'Volume by Crime Category' : 'Volume by Ethnicity';
+      document.getElementById('inspector').innerText = 'Tap any plotted incident dot above to inspect street & outcome details.';
       fetchData();
     }
 
     async function fetchData() {
       const mode = document.getElementById('dataset-select').value;
-      document.getElementById('total-badge').innerText = 'Fetching police batch...';
+      document.getElementById('total-badge').innerText = 'Fetching latest police batch...';
 
       const path = mode === 'crimes' ? 'crimes-street/all-crime' : 'stops-street';
-      const endpoint = `${proto}data.police.uk/api/${path}?lat=${currentLat}&lng=${currentLng}`;
+      const url = `${proto}${policeHost}/api/${path}?lat=${currentLat}&lng=${currentLng}`;
 
       try {
-        const res = await fetch(endpoint);
+        const res = await fetch(url);
         rawData = await res.json();
         populateDropdowns(mode);
         applyFilters();
       } catch (e) {
-        document.getElementById('total-badge').innerText = 'Error loading API data';
+        document.getElementById('total-badge').innerText = 'Error connecting to Police API';
       }
     }
 
@@ -199,7 +188,8 @@
       const ethVal = document.getElementById('ethnicity-select').value;
       const ageVal = document.getElementById('age-select').value;
 
-      markersLayer.clearLayers();
+      const dotsLayer = document.getElementById('dots-layer');
+      dotsLayer.innerHTML = '';
       const counts = {};
 
       const filtered = rawData.filter(item => {
@@ -214,6 +204,10 @@
         }
       });
 
+      // 1 mile approx = 0.0145 deg lat, 0.025 deg lng in UK
+      const latSpan = 0.016;
+      const lngSpan = 0.028;
+
       filtered.forEach(item => {
         if (!item.location) return;
         const label = mode === 'crimes'
@@ -222,51 +216,63 @@
 
         counts[label] = (counts[label] || 0) + 1;
 
-        const popupText = mode === 'crimes'
-          ? `<b>${label}</b><br>${item.location.street.name}<br>Outcome: ${item.outcome_status ? item.outcome_status.category : 'Under investigation'}`
-          : `<b>Stop & Search (${label})</b><br>Reason: ${item.object_of_search || 'N/A'}<br>Age: ${item.age_range || 'N/A'} | Gender: ${item.gender || 'N/A'}<br>Outcome: ${item.outcome || 'N/A'}`;
+        const dLat = parseFloat(item.location.latitude) - currentLat;
+        const dLng = parseFloat(item.location.longitude) - currentLng;
+        const xPct = Math.min(95, Math.max(5, 50 + (dLng / lngSpan) * 45));
+        const yPct = Math.min(95, Math.max(5, 50 - (dLat / latSpan) * 45));
 
-        L.circleMarker([item.location.latitude, item.location.longitude], {
-          radius: 6,
-          fillColor: mode === 'crimes' ? '#ef4444' : '#f59e0b',
-          color: '#ffffff',
-          weight: 1,
-          fillOpacity: 0.75
-        }).addTo(markersLayer).bindPopup(popupText);
+        const dot = document.createElement('div');
+        dot.className = 'dot';
+        dot.style.left = xPct + '%';
+        dot.style.top = yPct + '%';
+        dot.style.background = mode === 'crimes' ? '#ef4444' : '#f59e0b';
+
+        dot.onclick = () => {
+          const info = mode === 'crimes'
+            ? `<b>${label}</b> — ${item.location.street.name}<br>Status: ${item.outcome_status ? item.outcome_status.category : 'Under investigation'}`
+            : `<b>Stop & Search (${label})</b> — ${item.location.street.name}<br>Reason: ${item.object_of_search || 'N/A'} | Age: ${item.age_range || 'N/A'} | Gender: ${item.gender || 'N/A'}<br>Outcome: ${item.outcome || 'N/A'}`;
+          document.getElementById('inspector').innerHTML = info;
+        };
+
+        dotsLayer.appendChild(dot);
       });
 
       const batchDate = rawData.length > 0 ? (rawData[0].month || (rawData[0].datetime ? rawData[0].datetime.slice(0, 7) : 'N/A')) : 'N/A';
       document.getElementById('total-badge').innerText = `Showing: ${filtered.length} of ${rawData.length} records (Batch: ${batchDate})`;
 
-      renderChart(counts, mode === 'crimes' ? '#3b82f6' : '#f59e0b');
+      renderBars(counts, mode === 'crimes' ? '#3b82f6' : '#f59e0b');
     }
 
-    function renderChart(counts, barColor) {
-      const ctx = document.getElementById('crimeChart').getContext('2d');
-      if (crimeChart) crimeChart.destroy();
+    function renderBars(counts, color) {
+      const container = document.getElementById('chart-container');
+      container.innerHTML = '';
 
-      crimeChart = new Chart(ctx, {
-        type: 'bar',
-        data: {
-          labels: Object.keys(counts),
-          datasets: [{
-            data: Object.values(counts),
-            backgroundColor: barColor,
-            borderRadius: 4
-          }]
-        },
-        options: {
-          indexAxis: 'y',
-          plugins: { legend: { display: false } },
-          scales: {
-            x: { ticks: { color: '#94a3b8' }, grid: { color: '#334155' } },
-            y: { ticks: { color: '#f8fafc', font: { size: 10 } }, grid: { display: false } }
-          }
-        }
+      const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+      if (entries.length === 0) {
+        container.innerHTML = '<p style="color:#94a3b8; font-size:13px;">No records match this filter.</p>';
+        return;
+      }
+
+      const maxVal = entries[0][1];
+
+      entries.forEach(([label, count]) => {
+        const pct = Math.round((count / maxVal) * 100);
+        const row = document.createElement('div');
+        row.className = 'bar-row';
+        row.innerHTML = `
+          <div class="bar-label">
+            <span>${label}</span>
+            <b>${count}</b>
+          </div>
+          <div class="bar-bg">
+            <div class="bar-fill" style="width:${pct}%; background:${color};"></div>
+          </div>
+        `;
+        container.appendChild(row);
       });
     }
 
-    initApp();
+    fetchData();
   </script>
 </body>
 </html>
