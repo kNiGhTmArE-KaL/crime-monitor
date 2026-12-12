@@ -157,7 +157,8 @@
     const proto = ['h','t','t','p','s',':','/','/'].join('');
     const policeHost = ['d','a','t','a','.','p','o','l','i','c','e','.','u','k'].join('');
     const pcHost = ['a','p','i','.','p','o','s','t','c','o','d','e','s','.','i','o'].join('');
-    const tileHost = ['a','.','b','a','s','e','m','a','p','s','.','c','a','r','t','o','c','d','n','.','c','o','m'].join('');
+    const tileHost = ['t','i','l','e','.','o','p','e','n','s','t','r','e','e','t','m','a','p','.','o','r','g'].join('');
+
 
     const NATIONAL_HUBS = [
       { name: 'London', lat: 51.5074, lng: -0.1278 },
@@ -213,7 +214,7 @@
           img.className = 'map-tile';
           img.style.left = Math.round(left) + 'px';
           img.style.top = Math.round(top) + 'px';
-          img.src = `${proto}${tileHost}/dark_all/${mapZoom}/${tx}/${ty}.png`;
+          img.src = `${proto}${tileHost}/${mapZoom}/${tx}/${ty}.png`;
           layer.appendChild(img);
         }
       }
