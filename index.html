@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>UK Local Crime & Stop-Search Monitor</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 15px; }
+    .header { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+    .row { display: flex; gap: 8px; }
+    input, select { flex: 1; padding: 11px; border-radius: 8px; border: 1px solid #334155; background: #1e293b; color: white; font-size: 15px; }
+    button { padding: 11px 16px; border-radius: 8px; border: none; background: #3b82f6; color: white; font-weight: bold; font-size: 15px; }
+    .badge { background: #1e293b; border: 1px solid #3b82f6; padding: 10px; border-radius: 8px; font-weight: bold; text-align: center; font-size: 14px; }
+    .card { background: #1e293b; padding: 15px; border-radius: 12px; margin-bottom: 16px; }
+    #map { height: 310px; border-radius: 8px; background: #0f172a; }
+    label { font-size: 12px; color: #94a3b8; display: block; margin-bottom: 4px; }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <div>
+      <h2 style="margin:0;">UK Crime Volume Monitor</h2>
+      <p id="area-label" style="color:#94a3b8; margin:4px 0 0; font-size:13px;">Showing: Bishop Auckland (1-mile radius)</p>
+    </div>
+
+    <div class="row">
+      <input type="text" id="postcode-input" placeholder="UK postcode (e.g. DL14 7NP)" />
+      <button onclick="searchPostcode()">Go</button>
+    </div>
+
+    <div class="row">
+      <div style="flex:1;">
+        <label>Dataset</label>
+        <select id="dataset-select" onchange="switchDataset()">
+          <option value="crimes">Street Crimes</option>
+          <option value="stops">Stop & Search (Ethnicity/Age)</option>
+        </select>
+      </div>
+      <div style="flex:1;">
+        <label id="filter1-label">Crime Type</label>
+        <select id="filter1-select" onchange="applyFilters()">
+          <option value="ALL">All Types</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="row" id="extra-filters" style="display:none;">
+      <div style="flex:1;">
+        <label>Ethnicity (Officer-Defined)</label>
+        <select id="ethnicity-select" onchange="applyFilters()">
+          <option value="ALL">All Ethnicities</option>
+        </select>
+      </div>
+      <div style="flex:1;">
+        <label>Age Range</label>
+        <select id="age-select" onchange="applyFilters()">
+          <option value="ALL">All Ages</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="total-badge" class="badge">Loading libraries & police data...</div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0; font-size:16px;">Incident Map</h3>
+    <div id="map"></div>
+  </div>
+
+  <div class="card">
+    <h3 id="chart-title" style="margin-top:0; font-size:16px;">Volume by Category</h3>
+    <canvas id="crimeChart"></canvas>
+  </div>
+
+  <script>
+    const proto = 'https:' + '//';
+    const leafletCss = document.createElement('link');
+    leafletCss.rel = 'stylesheet';
+    leafletCss.href = proto + 'unpkg.com';
+    document.head.appendChild(leafletCss);
+
+    function loadScript(src) {
+      return new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = src;
+        s.onload = resolve;
+        s.onerror = reject;
+        document.head.appendChild(s);
+      });
+    }
+
+    let currentLat = 54.6636;
+    let currentLng = -1.6761;
+    let rawData = [];
+    let map, markersLayer, crimeChart = null;
+
+    async function initApp() {
+      try {
+        await loadScript(proto + 'unpkg.com');
+        await loadScript(proto + 'cdn.jsdelivr.net/npm/chart.js');
+
+        map = L.map('map').setView([currentLat, currentLng], 14);
+        markersLayer = L.layerGroup().addTo(map);
+
+        L.tileLayer(proto + '{s}about:sanitized{z}/{x}/{y}{r}.png', {
+          attribution: '&copy; OpenStreetMap &copy; CARTO'
+        }).addTo(map);
+
+        fetchData();
+      } catch (err) {
+        document.getElementById('total-badge').innerText = 'Error loading map libraries';
+      }
+    }
+
+    async function searchPostcode() {
+      const pc = document.getElementById('postcode-input').value.trim();
+      if (!pc) return;
+      document.getElementById('total-badge').innerText = 'Finding postcode...';
+
+      try {
+        const res = await fetch(proto + 'api.postcodes.io/postcodes/' + encodeURIComponent(pc));
+        const data = await res.json();
+        if (data.status === 200) {
+          currentLat = data.result.latitude;
+          currentLng = data.result.longitude;
+          document.getElementById('area-label').innerText = `Showing: ${data.result.postcode} (${data.result.admin_district})`;
+          map.setView([currentLat, currentLng], 14);
+          fetchData();
+        } else {
+          document.getElementById('total-badge').innerText = 'Postcode not found';
+        }
+      } catch (e) {
+        document.getElementById('total-badge').innerText = 'Lookup error';
+      }
+    }
+
+    function switchDataset() {
+      const mode = document.getElementById('dataset-select').value;
+      document.getElementById('extra-filters').style.display = mode === 'stops' ? 'flex' : 'none';
+      document.getElementById('filter1-label').innerText = mode === 'crimes' ? 'Crime Type' : 'Search Reason';
+      document.getElementById('chart-title').innerText = mode === 'crimes' ? 'Volume by Crime Category' : 'Volume by Ethnicity';
+      fetchData();
+    }
+
+    async function fetchData() {
+      const mode = document.getElementById('dataset-select').value;
+      document.getElementById('total-badge').innerText = 'Fetching police batch...';
+
+      const path = mode === 'crimes' ? 'crimes-street/all-crime' : 'stops-street';
+      const endpoint = `${proto}data.police.uk/api/${path}?lat=${currentLat}&lng=${currentLng}`;
+
+      try {
+        const res = await fetch(endpoint);
+        rawData = await res.json();
+        populateDropdowns(mode);
+        applyFilters();
+      } catch (e) {
+        document.getElementById('total-badge').innerText = 'Error loading API data';
+      }
+    }
+
+    function populateDropdowns(mode) {
+      const f1 = document.getElementById('filter1-select');
+      f1.innerHTML = '<option value="ALL">All</option>';
+
+      const items1 = new Set();
+      const ethnicities = new Set();
+      const ages = new Set();
+
+      rawData.forEach(item => {
+        if (mode === 'crimes') {
+          items1.add(item.category);
+        } else {
+          if (item.object_of_search) items1.add(item.object_of_search);
+          ethnicities.add(item.officer_defined_ethnicity || 'Not stated');
+          if (item.age_range) ages.add(item.age_range);
+        }
+      });
+
+      [...items1].sort().forEach(val => {
+        f1.innerHTML += `<option value="${val}">${val.replace(/-/g, ' ').toUpperCase()}</option>`;
+      });
+
+      if (mode === 'stops') {
+        const ethSelect = document.getElementById('ethnicity-select');
+        const ageSelect = document.getElementById('age-select');
+        ethSelect.innerHTML = '<option value="ALL">All Ethnicities</option>';
+        ageSelect.innerHTML = '<option value="ALL">All Ages</option>';
+
+        [...ethnicities].sort().forEach(e => ethSelect.innerHTML += `<option value="${e}">${e}</option>`);
+        [...ages].sort().forEach(a => ageSelect.innerHTML += `<option value="${a}">${a}</option>`);
+      }
+    }
+
+    function applyFilters() {
+      const mode = document.getElementById('dataset-select').value;
+      const f1Val = document.getElementById('filter1-select').value;
+      const ethVal = document.getElementById('ethnicity-select').value;
+      const ageVal = document.getElementById('age-select').value;
+
+      markersLayer.clearLayers();
+      const counts = {};
+
+      const filtered = rawData.filter(item => {
+        if (mode === 'crimes') {
+          return f1Val === 'ALL' || item.category === f1Val;
+        } else {
+          const itemEth = item.officer_defined_ethnicity || 'Not stated';
+          const matchReason = f1Val === 'ALL' || item.object_of_search === f1Val;
+          const matchEth = ethVal === 'ALL' || itemEth === ethVal;
+          const matchAge = ageVal === 'ALL' || item.age_range === ageVal;
+          return matchReason && matchEth && matchAge;
+        }
+      });
+
+      filtered.forEach(item => {
+        if (!item.location) return;
+        const label = mode === 'crimes'
+          ? item.category.replace(/-/g, ' ').toUpperCase()
+          : (item.officer_defined_ethnicity || 'Not stated');
+
+        counts[label] = (counts[label] || 0) + 1;
+
+        const popupText = mode === 'crimes'
+          ? `<b>${label}</b><br>${item.location.street.name}<br>Outcome: ${item.outcome_status ? item.outcome_status.category : 'Under investigation'}`
+          : `<b>Stop & Search (${label})</b><br>Reason: ${item.object_of_search || 'N/A'}<br>Age: ${item.age_range || 'N/A'} | Gender: ${item.gender || 'N/A'}<br>Outcome: ${item.outcome || 'N/A'}`;
+
+        L.circleMarker([item.location.latitude, item.location.longitude], {
+          radius: 6,
+          fillColor: mode === 'crimes' ? '#ef4444' : '#f59e0b',
+          color: '#ffffff',
+          weight: 1,
+          fillOpacity: 0.75
+        }).addTo(markersLayer).bindPopup(popupText);
+      });
+
+      const batchDate = rawData.length > 0 ? (rawData[0].month || (rawData[0].datetime ? rawData[0].datetime.slice(0, 7) : 'N/A')) : 'N/A';
+      document.getElementById('total-badge').innerText = `Showing: ${filtered.length} of ${rawData.length} records (Batch: ${batchDate})`;
+
+      renderChart(counts, mode === 'crimes' ? '#3b82f6' : '#f59e0b');
+    }
+
+    function renderChart(counts, barColor) {
+      const ctx = document.getElementById('crimeChart').getContext('2d');
+      if (crimeChart) crimeChart.destroy();
+
+      crimeChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: Object.keys(counts),
+          datasets: [{
+            data: Object.values(counts),
+            backgroundColor: barColor,
+            borderRadius: 4
+          }]
+        },
+        options: {
+          indexAxis: 'y',
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: '#94a3b8' }, grid: { color: '#334155' } },
+            y: { ticks: { color: '#f8fafc', font: { size: 10 } }, grid: { display: false } }
+          }
+        }
+      });
+    }
+
+    initApp();
+  </script>
+</body>
+</html>
