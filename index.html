@@ -16,15 +16,17 @@
     .col { flex: 1; min-width: 0; }
     input, select { width: 100%; min-width: 0; padding: 11px; border-radius: 8px; border: 1px solid #334155; background: #1e293b; color: white; font-size: 15px; text-overflow: ellipsis; }
     button { padding: 11px 16px; border-radius: 8px; border: none; background: #3b82f6; color: white; font-weight: bold; font-size: 15px; cursor: pointer; flex-shrink: 0; }
+    .mini-btn { padding: 5px 10px; font-size: 11px; border-radius: 6px; background: #334155; color: #f8fafc; border: 1px solid #475569; }
     .badge { background: #1e293b; border: 1px solid #3b82f6; padding: 10px; border-radius: 8px; font-weight: bold; text-align: center; font-size: 14px; }
     .card { background: #1e293b; padding: 15px; border-radius: 12px; margin-bottom: 16px; border: 1px solid #334155; width: 100%; }
     .national-card { background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%); border: 1px solid #10b981; }
     label { font-size: 12px; color: #94a3b8; display: block; margin-bottom: 4px; }
-    #radar { position: relative; width: 100%; height: 290px; background: radial-gradient(circle, #1e293b 0%, #0f172a 100%); border: 1px solid #334155; border-radius: 10px; overflow: hidden; }
-    .ring { position: absolute; border: 1px dashed #334155; border-radius: 50%; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: none; }
-    .crosshair-h { position: absolute; top: 50%; left: 0; right: 0; height: 1px; background: #1e293b; pointer-events: none; }
-    .crosshair-v { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #1e293b; pointer-events: none; }
-    .dot { position: absolute; width: 11px; height: 11px; border-radius: 50%; transform: translate(-50%, -50%); border: 1px solid #fff; cursor: pointer; }
+    #radar { position: relative; width: 100%; height: 320px; background: #0f172a; border: 1px solid #334155; border-radius: 10px; overflow: hidden; }
+    #tile-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; transition: opacity 0.25s ease; }
+    .map-tile { position: absolute; width: 256px; height: 256px; max-width: none; filter: brightness(1.15) contrast(1.08); }
+    .ring { position: absolute; border: 1px dashed rgba(148, 163, 184, 0.35); border-radius: 50%; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: none; }
+    .dot { position: absolute; width: 11px; height: 11px; border-radius: 50%; transform: translate(-50%, -50%); border: 1.5px solid #fff; box-shadow: 0 0 6px rgba(0,0,0,0.8); cursor: pointer; z-index: 5; }
+    .center-pin { position: absolute; top: 50%; left: 50%; width: 8px; height: 8px; background: #38bdf8; border: 1.5px solid #fff; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; z-index: 4; }
     #inspector { margin-top: 10px; padding: 10px; background: #0f172a; border-radius: 8px; font-size: 13px; color: #cbd5e1; min-height: 36px; border: 1px solid #334155; }
     .bar-row { margin-bottom: 10px; }
     .bar-label { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; }
@@ -109,20 +111,25 @@
     <div id="trend-box" class="chart-box"></div>
   </div>
 
+  <!-- LIVE STREET MAP + SPATIAL RADAR -->
   <div class="card">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-      <h3 style="margin:0; font-size:16px;">Spatial Radar (Latest Batch)</h3>
-      <span style="font-size:11px; color:#94a3b8;">N ↑ | Tap a dot</span>
+      <h3 style="margin:0; font-size:16px;">Street Map & Radar</h3>
+      <div style="display:flex; gap:6px; align-items:center;">
+        <button class="mini-btn" onclick="changeZoom(-1)">−</button>
+        <button class="mini-btn" onclick="changeZoom(1)">+</button>
+        <button id="map-toggle" class="mini-btn" onclick="toggleMapTiles()">Streets: ON</button>
+      </div>
     </div>
     <div id="radar">
-      <div class="crosshair-h"></div>
-      <div class="crosshair-v"></div>
-      <div class="ring" style="width:90px; height:90px;"></div>
-      <div class="ring" style="width:180px; height:180px;"></div>
-      <div class="ring" style="width:270px; height:270px;"></div>
+      <div id="tile-layer"></div>
+      <div class="ring" style="width:110px; height:110px;"></div>
+      <div class="ring" style="width:220px; height:220px;"></div>
+      <div class="center-pin"></div>
       <div id="dots-layer"></div>
     </div>
     <div id="inspector">Tap any plotted incident dot above to inspect street & outcome details.</div>
+    <p class="note" style="text-align:right;">Map tiles &copy; OpenStreetMap &copy; CARTO</p>
   </div>
 
   <div class="card">
@@ -131,7 +138,6 @@
   </div>
 
   <script>
-    // Generate crisp custom radar app icon for iOS Home Screen
     (function buildAppIcon() {
       const c = document.createElement('canvas');
       c.width = 180; c.height = 180;
@@ -151,6 +157,7 @@
     const proto = ['h','t','t','p','s',':','/','/'].join('');
     const policeHost = ['d','a','t','a','.','p','o','l','i','c','e','.','u','k'].join('');
     const pcHost = ['a','p','i','.','p','o','s','t','c','o','d','e','s','.','i','o'].join('');
+    const tileHost = ['a','.','b','a','s','e','m','a','p','s','.','c','a','r','t','o','c','d','n','.','c','o','m'].join('');
 
     const NATIONAL_HUBS = [
       { name: 'London', lat: 51.5074, lng: -0.1278 },
@@ -165,7 +172,63 @@
 
     let currentLat = 54.6636;
     let currentLng = -1.6761;
+    let mapZoom = 14;
+    let showStreets = true;
     let monthlyBatches = [];
+
+    // Web Mercator projection helpers for exact street-level alignment
+    function latLngToWorldPx(lat, lng, zoom) {
+      const scale = 256 * Math.pow(2, zoom);
+      const x = ((lng + 180) / 360) * scale;
+      const sinLat = Math.sin((lat * Math.PI) / 180);
+      const y = (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * scale;
+      return { x, y };
+    }
+
+    function renderStreetTiles() {
+      const layer = document.getElementById('tile-layer');
+      layer.innerHTML = '';
+      layer.style.opacity = showStreets ? '1' : '0';
+      if (!showStreets) return;
+
+      const box = document.getElementById('radar');
+      const boxW = box.clientWidth || 340;
+      const boxH = box.clientHeight || 320;
+
+      const centerPx = latLngToWorldPx(currentLat, currentLng, mapZoom);
+      const centerTileX = Math.floor(centerPx.x / 256);
+      const centerTileY = Math.floor(centerPx.y / 256);
+      const maxTile = Math.pow(2, mapZoom);
+
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          const tx = (centerTileX + dx + maxTile) % maxTile;
+          const ty = centerTileY + dy;
+          if (ty < 0 || ty >= maxTile) continue;
+
+          const left = (boxW / 2) - (centerPx.x - (centerTileX + dx) * 256);
+          const top = (boxH / 2) - (centerPx.y - (centerTileY + dy) * 256);
+
+          const img = document.createElement('img');
+          img.className = 'map-tile';
+          img.style.left = Math.round(left) + 'px';
+          img.style.top = Math.round(top) + 'px';
+          img.src = `${proto}${tileHost}/dark_all/${mapZoom}/${tx}/${ty}.png`;
+          layer.appendChild(img);
+        }
+      }
+    }
+
+    function changeZoom(delta) {
+      mapZoom = Math.min(16, Math.max(12, mapZoom + delta));
+      applyFilters();
+    }
+
+    function toggleMapTiles() {
+      showStreets = !showStreets;
+      document.getElementById('map-toggle').innerText = showStreets ? 'Streets: ON' : 'Streets: OFF';
+      renderStreetTiles();
+    }
 
     const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -387,6 +450,8 @@
       const ethVal = document.getElementById('ethnicity-select').value;
       const ageVal = document.getElementById('age-select').value;
 
+      renderStreetTiles();
+
       const curvePoints = monthlyBatches.map(b => ({
         month: b.month,
         count: filterRecords(b.records, mode, f1Val, ethVal, ageVal).length
@@ -401,13 +466,15 @@
       const latestBatch = monthlyBatches[monthlyBatches.length - 1] || { month: 'N/A', records: [] };
       const filtered = filterRecords(latestBatch.records, mode, f1Val, ethVal, ageVal);
 
+      const box = document.getElementById('radar');
+      const boxW = box.clientWidth || 340;
+      const boxH = box.clientHeight || 320;
+      const centerPx = latLngToWorldPx(currentLat, currentLng, mapZoom);
+
       const dotsLayer = document.getElementById('dots-layer');
       dotsLayer.innerHTML = '';
       const counts = {};
       const coordSeen = {};
-
-      const latSpan = 0.016;
-      const lngSpan = 0.028;
 
       filtered.forEach(item => {
         if (!item.location) return;
@@ -422,17 +489,18 @@
         coordSeen[key] = dupIndex + 1;
 
         const angle = dupIndex * 2.4;
-        const jitter = dupIndex === 0 ? 0 : Math.min(4.5, 1.4 + dupIndex * 0.45);
+        const jitterPx = dupIndex === 0 ? 0 : Math.min(14, 4 + dupIndex * 1.5);
 
-        const dLat = parseFloat(item.location.latitude) - currentLat;
-        const dLng = parseFloat(item.location.longitude) - currentLng;
-        const xPct = Math.min(95, Math.max(5, 50 + (dLng / lngSpan) * 45 + Math.cos(angle) * jitter));
-        const yPct = Math.min(95, Math.max(5, 50 - (dLat / latSpan) * 45 + Math.sin(angle) * jitter));
+        const ptPx = latLngToWorldPx(parseFloat(item.location.latitude), parseFloat(item.location.longitude), mapZoom);
+        const x = (boxW / 2) + (ptPx.x - centerPx.x) + Math.cos(angle) * jitterPx;
+        const y = (boxH / 2) + (ptPx.y - centerPx.y) + Math.sin(angle) * jitterPx;
+
+        if (x < -10 || x > boxW + 10 || y < -10 || y > boxH + 10) return;
 
         const dot = document.createElement('div');
         dot.className = 'dot';
-        dot.style.left = xPct + '%';
-        dot.style.top = yPct + '%';
+        dot.style.left = Math.round(x) + 'px';
+        dot.style.top = Math.round(y) + 'px';
         dot.style.background = mode === 'crimes' ? '#ef4444' : '#f59e0b';
 
         dot.onclick = () => {
@@ -517,6 +585,8 @@
         container.appendChild(row);
       });
     }
+
+    window.addEventListener('resize', () => applyFilters());
 
     (async () => {
       const latestMo = await fetchHistoryAndLatest();
