@@ -2,18 +2,22 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>UK Local Crime & Stop-Search Monitor</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Crime Monitor">
+  <title>UK National & Local Crime Volume Monitor</title>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 15px; }
+    body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 15px; padding-top: max(15px, env(safe-area-inset-top)); }
     .header { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
     .row { display: flex; gap: 8px; }
     input, select { flex: 1; padding: 11px; border-radius: 8px; border: 1px solid #334155; background: #1e293b; color: white; font-size: 15px; }
-    button { padding: 11px 16px; border-radius: 8px; border: none; background: #3b82f6; color: white; font-weight: bold; font-size: 15px; }
+    button { padding: 11px 16px; border-radius: 8px; border: none; background: #3b82f6; color: white; font-weight: bold; font-size: 15px; cursor: pointer; }
     .badge { background: #1e293b; border: 1px solid #3b82f6; padding: 10px; border-radius: 8px; font-weight: bold; text-align: center; font-size: 14px; }
-    .card { background: #1e293b; padding: 15px; border-radius: 12px; margin-bottom: 16px; }
+    .card { background: #1e293b; padding: 15px; border-radius: 12px; margin-bottom: 16px; border: 1px solid #334155; }
+    .national-card { background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%); border: 1px solid #10b981; }
     label { font-size: 12px; color: #94a3b8; display: block; margin-bottom: 4px; }
-    #radar { position: relative; width: 100%; height: 310px; background: radial-gradient(circle, #1e293b 0%, #0f172a 100%); border: 1px solid #334155; border-radius: 10px; overflow: hidden; }
+    #radar { position: relative; width: 100%; height: 290px; background: radial-gradient(circle, #1e293b 0%, #0f172a 100%); border: 1px solid #334155; border-radius: 10px; overflow: hidden; }
     .ring { position: absolute; border: 1px dashed #334155; border-radius: 50%; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: none; }
     .crosshair-h { position: absolute; top: 50%; left: 0; right: 0; height: 1px; background: #1e293b; pointer-events: none; }
     .crosshair-v { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #1e293b; pointer-events: none; }
@@ -23,22 +27,44 @@
     .bar-label { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; }
     .bar-bg { background: #0f172a; height: 12px; border-radius: 6px; overflow: hidden; }
     .bar-fill { height: 100%; border-radius: 6px; transition: width 0.3s ease; }
+    .chart-box { width: 100%; height: 165px; }
+    .pill { display: inline-block; font-size: 10px; padding: 2px 7px; border-radius: 99px; background: #064e3b; color: #34d399; font-weight: bold; }
+    .note { font-size: 11px; color: #94a3b8; margin: 6px 0 0; line-height: 1.4; }
   </style>
 </head>
 <body>
 
   <div class="header">
     <div>
-      <h2 style="margin:0;">UK Crime Volume Monitor</h2>
-      <p id="area-label" style="color:#94a3b8; margin:4px 0 0; font-size:13px;">Showing: Bishop Auckland (1-mile radius)</p>
+      <h2 style="margin:0;">UK Crime Grid Monitor</h2>
+      <p style="color:#94a3b8; margin:4px 0 0; font-size:13px;">National Telemetry & Local Street Radar</p>
+    </div>
+  </div>
+
+  <!-- NATIONAL OVERVIEW CARD (LOADS IMMEDIATELY ON LANDING) -->
+  <div class="card national-card">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+      <div>
+        <span class="pill">LIVE API TELEMETRY</span>
+        <h3 style="margin:4px 0 0; font-size:16px;">England & Wales Grid Curve (12m)</h3>
+      </div>
+      <span id="nat-status" style="font-size:12px; color:#34d399; font-weight:bold;">Syncing hubs...</span>
+    </div>
+    <div id="nat-chart" class="chart-box"></div>
+    <p class="note">Combined 12-month volume across 8 major England & Wales city hubs (London, Manchester, Birmingham, Leeds, Cardiff, Newcastle, Bristol, Liverpool). *Note: Scotland does not publish live data to data.police.uk.</p>
+  </div>
+
+  <!-- LOCAL AREA DRILL-DOWN -->
+  <div class="card">
+    <h3 style="margin:0 0 10px; font-size:16px;">Local Area Drill-Down</h3>
+    <p id="area-label" style="color:#38bdf8; margin:0 0 10px; font-size:13px; font-weight:bold;">Showing: Bishop Auckland (1-mile radius)</p>
+
+    <div class="row" style="margin-bottom:10px;">
+      <input type="text" id="postcode-input" placeholder="Town, city, or postcode (e.g. Cardiff)" onkeypress="if(event.key==='Enter') searchLocation()" />
+      <button onclick="searchLocation()">Go</button>
     </div>
 
-    <div class="row">
-      <input type="text" id="postcode-input" placeholder="UK postcode (e.g. DL14 7NP)" />
-      <button onclick="searchPostcode()">Go</button>
-    </div>
-
-    <div class="row">
+    <div class="row" style="margin-bottom:10px;">
       <div style="flex:1;">
         <label>Dataset</label>
         <select id="dataset-select" onchange="switchDataset()">
@@ -54,7 +80,7 @@
       </div>
     </div>
 
-    <div class="row" id="extra-filters" style="display:none;">
+    <div class="row" id="extra-filters" style="display:none; margin-bottom:10px;">
       <div style="flex:1;">
         <label>Ethnicity (Officer-Defined)</label>
         <select id="ethnicity-select" onchange="applyFilters()">
@@ -74,7 +100,15 @@
 
   <div class="card">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-      <h3 style="margin:0; font-size:16px;">Spatial Radar (1-Mile Radius)</h3>
+      <h3 style="margin:0; font-size:16px;">Local 12-Month Volume Curve</h3>
+      <span id="trend-status" style="font-size:11px; color:#38bdf8;">Syncing...</span>
+    </div>
+    <div id="trend-box" class="chart-box"></div>
+  </div>
+
+  <div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+      <h3 style="margin:0; font-size:16px;">Spatial Radar (Latest Batch)</h3>
       <span style="font-size:11px; color:#94a3b8;">N ↑ | Tap a dot</span>
     </div>
     <div id="radar">
@@ -98,28 +132,97 @@
     const policeHost = ['d','a','t','a','.','p','o','l','i','c','e','.','u','k'].join('');
     const pcHost = ['a','p','i','.','p','o','s','t','c','o','d','e','s','.','i','o'].join('');
 
+    // 8 Major Regional Hubs across England & Wales
+    const NATIONAL_HUBS = [
+      { name: 'London', lat: 51.5074, lng: -0.1278 },
+      { name: 'Manchester', lat: 53.4808, lng: -2.2426 },
+      { name: 'Birmingham', lat: 52.4862, lng: -1.8904 },
+      { name: 'Leeds', lat: 53.8008, lng: -1.5491 },
+      { name: 'Cardiff', lat: 51.4816, lng: -3.1791 },
+      { name: 'Newcastle', lat: 54.9783, lng: -1.6178 },
+      { name: 'Bristol', lat: 51.4545, lng: -2.5879 },
+      { name: 'Liverpool', lat: 53.4084, lng: -2.9916 }
+    ];
+
     let currentLat = 54.6636;
     let currentLng = -1.6761;
-    let rawData = [];
+    let monthlyBatches = [];
 
-    async function searchPostcode() {
-      const pc = document.getElementById('postcode-input').value.trim();
-      if (!pc) return;
-      document.getElementById('total-badge').innerText = 'Finding postcode...';
+    function getPastMonths(latestStr, count) {
+      const [y, m] = latestStr.split('-').map(Number);
+      const list = [];
+      for (let i = 0; i < count; i++) {
+        const d = new Date(Date.UTC(y, m - 1 - i, 1));
+        const yr = d.getUTCFullYear();
+        const mo = String(d.getUTCMonth() + 1).padStart(2, '0');
+        list.push(`${yr}-${mo}`);
+      }
+      return list.reverse();
+    }
+
+    // 1. Load England & Wales 12-Month National Curve on Landing
+    async function loadNationalCurve() {
+      try {
+        const sampleRes = await fetch(`${proto}${policeHost}/api/crimes-street/all-crime?lat=51.5074&lng=-0.1278`);
+        const sampleData = await sampleRes.json();
+        const latestMonth = sampleData[0]?.month;
+        if (!latestMonth) return;
+
+        const months = getPastMonths(latestMonth, 12);
+        const monthlyTotals = [];
+
+        // Fetch month-by-month across the 8 hubs in parallel batches
+        for (const mo of months) {
+          const hubPromises = NATIONAL_HUBS.map(hub =>
+            fetch(`${proto}${policeHost}/api/crimes-street/all-crime?lat=${hub.lat}&lng=${hub.lng}&date=${mo}`)
+              .then(r => r.ok ? r.json() : [])
+              .then(arr => Array.isArray(arr) ? arr.length : 0)
+              .catch(() => 0)
+          );
+          const counts = await Promise.all(hubPromises);
+          const sum = counts.reduce((a, b) => a + b, 0);
+          monthlyTotals.push({ month: mo, count: sum });
+          document.getElementById('nat-status').innerText = `Loaded ${monthlyTotals.length}/12m`;
+          renderSvgCurve('nat-chart', monthlyTotals, '#10b981', 'natGrad');
+        }
+
+        const latestTotal = monthlyTotals[monthlyTotals.length - 1].count;
+        document.getElementById('nat-status').innerText = `Latest: ${latestTotal.toLocaleString()}`;
+      } catch (e) {
+        document.getElementById('nat-status').innerText = 'Sync paused';
+      }
+    }
+
+    // 2. Town, City, or Postcode Search
+    async function searchLocation() {
+      const query = document.getElementById('postcode-input').value.trim();
+      if (!query) return;
+      document.getElementById('total-badge').innerText = 'Searching location...';
 
       try {
-        const res = await fetch(`${proto}${pcHost}/postcodes/${encodeURIComponent(pc)}`);
+        const res = await fetch(`${proto}${pcHost}/postcodes/${encodeURIComponent(query)}`);
         const data = await res.json();
         if (data.status === 200) {
           currentLat = data.result.latitude;
           currentLng = data.result.longitude;
           document.getElementById('area-label').innerText = `Showing: ${data.result.postcode} (${data.result.admin_district})`;
-          fetchData();
+          fetchHistoryAndLatest();
+          return;
+        }
+
+        const placeRes = await fetch(`${proto}${pcHost}/places?q=${encodeURIComponent(query)}&limit=1`);
+        const placeData = await placeRes.json();
+        if (placeData.status === 200 && placeData.result.length > 0) {
+          const place = placeData.result[0];
+          currentLat = place.latitude;
+          currentLng = place.longitude;
+          document.getElementById('area-label').innerText = `Showing: ${place.name_1} (${place.county_unitary || place.region})`;
+          fetchHistoryAndLatest();
         } else {
-          document.getElementById('total-badge').innerText = 'Postcode not found';
+          document.getElementById('total-badge').innerText = 'Location or postcode not found';
         }
       } catch (e) {
-        document.getElementById('total-badge').innerText = 'Postcode lookup error';
+        document.getElementById('total-badge').innerText = 'Location lookup error';
       }
     }
 
@@ -129,19 +232,42 @@
       document.getElementById('filter1-label').innerText = mode === 'crimes' ? 'Crime Type' : 'Search Reason';
       document.getElementById('chart-title').innerText = mode === 'crimes' ? 'Volume by Crime Category' : 'Volume by Ethnicity';
       document.getElementById('inspector').innerText = 'Tap any plotted incident dot above to inspect street & outcome details.';
-      fetchData();
+      fetchHistoryAndLatest();
     }
 
-    async function fetchData() {
+    async function fetchHistoryAndLatest() {
       const mode = document.getElementById('dataset-select').value;
       document.getElementById('total-badge').innerText = 'Fetching latest police batch...';
+      document.getElementById('trend-status').innerText = 'Syncing 12m...';
 
       const path = mode === 'crimes' ? 'crimes-street/all-crime' : 'stops-street';
-      const url = `${proto}${policeHost}/api/${path}?lat=${currentLat}&lng=${currentLng}`;
+      const baseUrl = `${proto}${policeHost}/api/${path}?lat=${currentLat}&lng=${currentLng}`;
 
       try {
-        const res = await fetch(url);
-        rawData = await res.json();
+        const latestRes = await fetch(baseUrl);
+        const latestRecords = await latestRes.json();
+
+        const latestMonth = latestRecords.length > 0
+          ? (latestRecords[0].month || (latestRecords[0].datetime ? latestRecords[0].datetime.slice(0, 7) : null))
+          : null;
+
+        if (!latestMonth) {
+          monthlyBatches = [{ month: 'Latest', records: latestRecords }];
+          populateDropdowns(mode);
+          applyFilters();
+          return;
+        }
+
+        const months = getPastMonths(latestMonth, 12);
+        const requests = months.map((mo, idx) => {
+          if (idx === months.length - 1) return Promise.resolve({ month: mo, records: latestRecords });
+          return fetch(`${baseUrl}&date=${mo}`)
+            .then(r => r.ok ? r.json() : [])
+            .then(records => ({ month: mo, records: Array.isArray(records) ? records : [] }))
+            .catch(() => ({ month: mo, records: [] }));
+        });
+
+        monthlyBatches = await Promise.all(requests);
         populateDropdowns(mode);
         applyFilters();
       } catch (e) {
@@ -157,14 +283,16 @@
       const ethnicities = new Set();
       const ages = new Set();
 
-      rawData.forEach(item => {
-        if (mode === 'crimes') {
-          items1.add(item.category);
-        } else {
-          if (item.object_of_search) items1.add(item.object_of_search);
-          ethnicities.add(item.officer_defined_ethnicity || 'Not stated');
-          if (item.age_range) ages.add(item.age_range);
-        }
+      monthlyBatches.forEach(batch => {
+        batch.records.forEach(item => {
+          if (mode === 'crimes') {
+            items1.add(item.category);
+          } else {
+            if (item.object_of_search) items1.add(item.object_of_search);
+            ethnicities.add(item.officer_defined_ethnicity || 'Not stated');
+            if (item.age_range) ages.add(item.age_range);
+          }
+        });
       });
 
       [...items1].sort().forEach(val => {
@@ -182,17 +310,8 @@
       }
     }
 
-    function applyFilters() {
-      const mode = document.getElementById('dataset-select').value;
-      const f1Val = document.getElementById('filter1-select').value;
-      const ethVal = document.getElementById('ethnicity-select').value;
-      const ageVal = document.getElementById('age-select').value;
-
-      const dotsLayer = document.getElementById('dots-layer');
-      dotsLayer.innerHTML = '';
-      const counts = {};
-
-      const filtered = rawData.filter(item => {
+    function filterRecords(records, mode, f1Val, ethVal, ageVal) {
+      return records.filter(item => {
         if (mode === 'crimes') {
           return f1Val === 'ALL' || item.category === f1Val;
         } else {
@@ -203,8 +322,33 @@
           return matchReason && matchEth && matchAge;
         }
       });
+    }
 
-      // 1 mile approx = 0.0145 deg lat, 0.025 deg lng in UK
+    function applyFilters() {
+      const mode = document.getElementById('dataset-select').value;
+      const f1Val = document.getElementById('filter1-select').value;
+      const ethVal = document.getElementById('ethnicity-select').value;
+      const ageVal = document.getElementById('age-select').value;
+
+      const curvePoints = monthlyBatches.map(b => ({
+        month: b.month,
+        count: filterRecords(b.records, mode, f1Val, ethVal, ageVal).length
+      }));
+      renderSvgCurve('trend-box', curvePoints, mode === 'crimes' ? '#38bdf8' : '#f59e0b', 'locGrad');
+
+      if (curvePoints.length > 1) {
+        const diff = curvePoints[curvePoints.length - 1].count - curvePoints[0].count;
+        document.getElementById('trend-status').innerText = diff === 0 ? 'Steady' : (diff > 0 ? `+${diff} vs 12m ago` : `${diff} vs 12m ago`);
+      }
+
+      const latestBatch = monthlyBatches[monthlyBatches.length - 1] || { month: 'N/A', records: [] };
+      const filtered = filterRecords(latestBatch.records, mode, f1Val, ethVal, ageVal);
+
+      const dotsLayer = document.getElementById('dots-layer');
+      dotsLayer.innerHTML = '';
+      const counts = {};
+      const coordSeen = {};
+
       const latSpan = 0.016;
       const lngSpan = 0.028;
 
@@ -216,10 +360,17 @@
 
         counts[label] = (counts[label] || 0) + 1;
 
+        const key = `${item.location.latitude},${item.location.longitude}`;
+        const dupIndex = coordSeen[key] || 0;
+        coordSeen[key] = dupIndex + 1;
+
+        const angle = dupIndex * 2.4;
+        const jitter = dupIndex === 0 ? 0 : Math.min(4.5, 1.4 + dupIndex * 0.45);
+
         const dLat = parseFloat(item.location.latitude) - currentLat;
         const dLng = parseFloat(item.location.longitude) - currentLng;
-        const xPct = Math.min(95, Math.max(5, 50 + (dLng / lngSpan) * 45));
-        const yPct = Math.min(95, Math.max(5, 50 - (dLat / latSpan) * 45));
+        const xPct = Math.min(95, Math.max(5, 50 + (dLng / lngSpan) * 45 + Math.cos(angle) * jitter));
+        const yPct = Math.min(95, Math.max(5, 50 - (dLat / latSpan) * 45 + Math.sin(angle) * jitter));
 
         const dot = document.createElement('div');
         dot.className = 'dot';
@@ -237,10 +388,48 @@
         dotsLayer.appendChild(dot);
       });
 
-      const batchDate = rawData.length > 0 ? (rawData[0].month || (rawData[0].datetime ? rawData[0].datetime.slice(0, 7) : 'N/A')) : 'N/A';
-      document.getElementById('total-badge').innerText = `Showing: ${filtered.length} of ${rawData.length} records (Batch: ${batchDate})`;
-
+      document.getElementById('total-badge').innerText = `Showing: ${filtered.length} of ${latestBatch.records.length} records (Batch: ${latestBatch.month})`;
       renderBars(counts, mode === 'crimes' ? '#3b82f6' : '#f59e0b');
+    }
+
+    function renderSvgCurve(containerId, points, strokeColor, gradId) {
+      const box = document.getElementById(containerId);
+      if (points.length === 0) return;
+
+      const w = 360, h = 160, padX = 24, padY = 26;
+      const maxVal = Math.max(1, ...points.map(p => p.count));
+      const stepX = points.length > 1 ? (w - padX * 2) / (points.length - 1) : 0;
+
+      const coords = points.map((p, i) => {
+        const x = padX + i * stepX;
+        const y = h - padY - ((p.count / maxVal) * (h - padY * 2));
+        return { x, y, ...p };
+      });
+
+      const linePath = coords.map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(' ');
+      const areaPath = `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${h - padY} L ${coords[0].x.toFixed(1)} ${h - padY} Z`;
+
+      box.innerHTML = `
+        <svg viewBox="0 0 ${w} ${h}" style="width:100%; height:100%; overflow:visible;">
+          <defs>
+            <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="${strokeColor}" stop-opacity="0.35"/>
+              <stop offset="100%" stop-color="${strokeColor}" stop-opacity="0.0"/>
+            </linearGradient>
+          </defs>
+          <line x1="${padX}" y1="${h - padY}" x2="${w - padX}" y2="${h - padY}" stroke="#334155" stroke-width="1"/>
+          <path d="${areaPath}" fill="url(#${gradId})" />
+          <path d="${linePath}" fill="none" stroke="${strokeColor}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+          ${coords.map((c, idx) => {
+            const showLabel = points.length <= 6 || idx % 2 === 0 || idx === points.length - 1;
+            return `
+              <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="3.5" fill="#0f172a" stroke="${strokeColor}" stroke-width="2"/>
+              ${showLabel ? `<text x="${c.x.toFixed(1)}" y="${(c.y - 8).toFixed(1)}" fill="#f8fafc" font-size="9.5" font-weight="bold" text-anchor="middle">${c.count >= 1000 ? (c.count/1000).toFixed(1)+'k' : c.count}</text>` : ''}
+              ${showLabel ? `<text x="${c.x.toFixed(1)}" y="${h - 7}" fill="#94a3b8" font-size="9" text-anchor="middle">${c.month.slice(2)}</text>` : ''}
+            `;
+          }).join('')}
+        </svg>
+      `;
     }
 
     function renderBars(counts, color) {
@@ -272,7 +461,9 @@
       });
     }
 
-    fetchData();
+    // Launch both National Telemetry and Local Area simultaneously on page load
+    loadNationalCurve();
+    fetchHistoryAndLatest();
   </script>
 </body>
 </html>
